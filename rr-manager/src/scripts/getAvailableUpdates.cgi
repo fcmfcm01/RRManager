@@ -17,19 +17,26 @@ cgitb.enable()  # Enable CGI error reporting
 
 # Function to read user configuration from a YAML file
 def read_rrmanager_config(file_path):
+    """Parse a KEY=VALUE config file.
+
+    Always returns a dict: a missing/unreadable file or a malformed line must
+    not abort the caller, since the UI calls these scripts synchronously and an
+    exception here surfaces as HTTP 502 on the DSM page.
+    """
+    config = {}
     try:
-        config = {}
         with open(file_path, "r") as file:
             for line in file:
                 line = line.strip()
-                if line and not line.startswith("#"):
-                    key, value = line.split("=")
-                    config[key.strip()] = value.strip()
-        return config
-    except IOError as e:
-        return f"Error reading user-config.yml: {e}"
-    except e:
-        return "{}"
+                if not line or line.startswith("#"):
+                    continue
+                key, sep, value = line.partition("=")
+                if not sep:
+                    continue
+                config[key.strip()] = value.strip().replace('"', "")
+    except Exception:
+        pass
+    return config
 
 
 def get_zip_file_metadata(parent_directory):
@@ -72,8 +79,8 @@ if __name__ == "__main__":
             rr_config = read_rrmanager_config(
                 "/var/packages/rr-manager/target/app/config.txt"
             )
-            uploadUpdatesFolder = rr_config.get("UPLOAD_DIR_PATH") + rr_config.get(
-                "RR_TMP_DIR"
+            uploadUpdatesFolder = os.path.join(
+                rr_config.get("UPLOAD_DIR_PATH") or "", rr_config.get("RR_TMP_DIR") or ""
             )
             response["result"] = get_zip_file_metadata(uploadUpdatesFolder)
             response["success"] = True
