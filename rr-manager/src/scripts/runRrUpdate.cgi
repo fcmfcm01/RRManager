@@ -16,29 +16,46 @@ import libs.yaml as yaml
 cgitb.enable()  # Enable CGI error reporting
 
 
-def call_mount_loader_script(action):
+# Serialised through flock and bounded: this is the write path (the config is
+# copied onto /mnt/p1), so a failed mount must still abort instead of writing
+# into an unmounted directory -- but it may never hang forever either.
+LOADER_SCRIPT = "/usr/bin/rr-loaderdisk.sh"
+LOADER_LOCK = "/tmp/rr-loaderdisk.lock"
+LOADER_TIMEOUT = 180
+
+
+def call_mount_loader_script(action, timeout=LOADER_TIMEOUT):
     subprocess.run(
-        ["/usr/bin/rr-loaderdisk.sh", action],
+        ["/usr/bin/flock", "-n", LOADER_LOCK, LOADER_SCRIPT, action],
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        timeout=timeout,
         check=True,
     )
 
 
 def read_config(file_path):
+    """Parse a KEY=VALUE config file.
+
+    Always returns a dict: a missing/unreadable file or a malformed line must
+    not abort the caller, since the UI calls these scripts synchronously and an
+    exception here surfaces as HTTP 502 on the DSM page.
+    """
+    config = {}
     try:
-        config = {}
         with open(file_path, "r") as file:
             for line in file:
                 line = line.strip()
-                if line and not line.startswith("#"):
-                    key, value = line.split("=")
-                    config[key.strip()] = value.strip()
-        return config
-    except IOError as e:
-        return f"Error reading user-config.yml: {e}"
-    except e:
-        return "{}"
+                if not line or line.startswith("#"):
+                    continue
+                key, sep, value = line.partition("=")
+                if not sep:
+                    continue
+                config[key.strip()] = value.strip().replace('"', "")
+    except Exception:
+        pass
+    return config
 
 
 def rmove_file(path, default=None):
