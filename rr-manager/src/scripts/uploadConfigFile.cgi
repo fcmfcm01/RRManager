@@ -15,11 +15,21 @@ import libs.yaml as yaml
 cgitb.enable()  # Enable CGI error reporting
 
 
-def call_mount_loader_script(action):
+# Serialised through flock and bounded: this is the write path (the config is
+# copied onto /mnt/p1), so a failed mount must still abort instead of writing
+# into an unmounted directory -- but it may never hang forever either.
+LOADER_SCRIPT = "/usr/bin/rr-loaderdisk.sh"
+LOADER_LOCK = "/tmp/rr-loaderdisk.lock"
+LOADER_TIMEOUT = 180
+
+
+def call_mount_loader_script(action, timeout=LOADER_TIMEOUT):
     subprocess.run(
-        ["/usr/bin/rr-loaderdisk.sh", action],
+        ["/usr/bin/flock", "-n", LOADER_LOCK, LOADER_SCRIPT, action],
+        stdin=subprocess.DEVNULL,
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
+        timeout=timeout,
         check=True,
     )
 
